@@ -18,7 +18,7 @@
       "y": 60,
       "color": "#7c6cff",
       "fictive": false,
-      "note": "Pseudo unique sans tenir compte des majuscules. email facultatif (inscription par pseudo). bot = joueur automatique (rôle joueur uniquement).",
+      "note": "Pseudo unique sans tenir compte des majuscules. role : joueur, admin ou analyste. bot = joueur automatique qui anime le marché (bot => role joueur).",
       "props": [
         {
           "id": "p_util_id",
@@ -30,21 +30,14 @@
         {
           "id": "p_util_pseudo",
           "name": "pseudo",
-          "type": "VARCHAR(20)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
         {
-          "id": "p_util_email",
-          "name": "email",
-          "type": "VARCHAR(255)",
-          "pk": false,
-          "mandatory": false
-        },
-        {
           "id": "p_util_role",
           "name": "role",
-          "type": "VARCHAR(10)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -67,11 +60,11 @@
     {
       "id": "e_portefeuille",
       "name": "Portefeuille",
-      "x": 60,
-      "y": 480,
+      "x": -78,
+      "y": 455,
       "color": "#7c6cff",
       "fictive": false,
-      "note": "",
+      "note": "Un par joueur. solde >= 0, crédité de 1 000 $ (mouvement bonus) à l inscription.",
       "props": [
         {
           "id": "p_port_id",
@@ -129,7 +122,7 @@
         {
           "id": "p_pos_sl_pct",
           "name": "stop_loss_pct",
-          "type": "SMALLINT",
+          "type": "INT",
           "pk": false,
           "mandatory": false
         },
@@ -143,14 +136,14 @@
         {
           "id": "p_pos_tp_pct",
           "name": "take_profit_pct",
-          "type": "SMALLINT",
+          "type": "INT",
           "pk": false,
           "mandatory": false
         },
         {
           "id": "p_pos_statut",
           "name": "statut",
-          "type": "VARCHAR(10)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -189,14 +182,14 @@
         {
           "id": "p_tok_nom",
           "name": "nom",
-          "type": "VARCHAR(50)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
         {
           "id": "p_tok_symbole",
           "name": "symbole",
-          "type": "VARCHAR(10)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -217,7 +210,7 @@
         {
           "id": "p_tok_statut",
           "name": "statut",
-          "type": "VARCHAR(10)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -244,7 +237,7 @@
       "y": 480,
       "color": "#7c6cff",
       "fictive": false,
-      "note": "",
+      "note": "Un prix par token et par seconde. volume = montant échangé par le reste du marché (simulé).",
       "props": [
         {
           "id": "p_cot_id",
@@ -279,8 +272,8 @@
     {
       "id": "e_ordre",
       "name": "Ordre",
-      "x": 600,
-      "y": 500,
+      "x": 807,
+      "y": 302,
       "color": "#7c6cff",
       "fictive": false,
       "note": "Un achat ou une vente. origine = manuel, stop_loss, take_profit ou rug (liquidation).",
@@ -295,7 +288,7 @@
         {
           "id": "p_ord_sens",
           "name": "sens",
-          "type": "VARCHAR(5)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -330,7 +323,7 @@
         {
           "id": "p_ord_origine",
           "name": "origine",
-          "type": "VARCHAR(12)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -346,11 +339,11 @@
     {
       "id": "e_mouvement",
       "name": "Mouvement",
-      "x": 300,
-      "y": 760,
+      "x": 369,
+      "y": 433,
       "color": "#7c6cff",
       "fictive": false,
-      "note": "",
+      "note": "Journal des entrées / sorties d argent. type : achat (débit), vente (crédit) ou bonus (1 000 $ de bienvenue, sans ordre).",
       "props": [
         {
           "id": "p_mvt_id",
@@ -369,7 +362,7 @@
         {
           "id": "p_mvt_type",
           "name": "type",
-          "type": "VARCHAR(10)",
+          "type": "TEXT",
           "pk": false,
           "mandatory": true
         },
@@ -487,8 +480,8 @@
     {
       "id": "a_contient",
       "name": "Contient",
-      "x": 640,
-      "y": 400,
+      "x": 630,
+      "y": 321,
       "color": "#35d0e0",
       "note": "",
       "legs": [
@@ -512,8 +505,8 @@
     {
       "id": "a_affecte",
       "name": "Affecte",
-      "x": 110,
-      "y": 680,
+      "x": 173,
+      "y": 481,
       "color": "#35d0e0",
       "note": "",
       "legs": [
@@ -537,8 +530,8 @@
     {
       "id": "a_genere",
       "name": "Genere",
-      "x": 520,
-      "y": 760,
+      "x": 616,
+      "y": 465,
       "color": "#35d0e0",
       "note": "",
       "legs": [
@@ -622,5 +615,10 @@
       "sql": ""
     }
   ],
-  "mldPos": {}
+  "mldPos": {
+    "e_ordre": {
+      "x": 757,
+      "y": 419
+    }
+  }
 }
