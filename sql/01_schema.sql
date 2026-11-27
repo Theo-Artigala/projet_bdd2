@@ -1,13 +1,10 @@
--- =====================================================================
 -- PumpOrDump : création des tables (PostgreSQL)
 -- On supprime tout puis on recrée : le script peut être rejoué de zéro.
--- =====================================================================
+
 
 DROP TABLE IF EXISTS mouvement, ordre, position, cotation, token, portefeuille, utilisateur CASCADE;
 
--- ---------------------------------------------------------------------
 -- UTILISATEUR : joueurs (humains ou bots), admins, analystes
--- ---------------------------------------------------------------------
 CREATE TABLE utilisateur (
     id               SERIAL PRIMARY KEY,
     pseudo           TEXT NOT NULL CHECK (pseudo ~ '^[A-Za-z0-9_]{3,20}$'),
@@ -22,18 +19,14 @@ CREATE TABLE utilisateur (
 -- Pseudo unique sans tenir compte des majuscules : « Alice » = « alice »
 CREATE UNIQUE INDEX uq_utilisateur_pseudo ON utilisateur (lower(pseudo));
 
--- ---------------------------------------------------------------------
 -- PORTEFEUILLE : un par joueur
--- ---------------------------------------------------------------------
 CREATE TABLE portefeuille (
     id             SERIAL PRIMARY KEY,
     utilisateur_id INT NOT NULL UNIQUE REFERENCES utilisateur(id) ON DELETE CASCADE,
     solde          NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (solde >= 0)
 );
 
--- ---------------------------------------------------------------------
 -- TOKEN : actif fictif au prix aléatoire (actif, suspendu ou mort après un rug)
--- ---------------------------------------------------------------------
 CREATE TABLE token (
     id            SERIAL PRIMARY KEY,
     nom           TEXT NOT NULL,
@@ -48,10 +41,8 @@ CREATE TABLE token (
     CHECK ((statut = 'mort') = (date_mort IS NOT NULL))
 );
 
--- ---------------------------------------------------------------------
 -- COTATION : un prix par token et par seconde
 -- volume = montant échangé par le « reste du marché » (simulé)
--- ---------------------------------------------------------------------
 CREATE TABLE cotation (
     id         SERIAL PRIMARY KEY,
     token_id   INT NOT NULL REFERENCES token(id) ON DELETE CASCADE,
@@ -64,11 +55,9 @@ CREATE TABLE cotation (
 -- Pour trouver vite le dernier prix d'un token
 CREATE INDEX idx_cotation_token_date ON cotation (token_id, horodatage DESC);
 
--- ---------------------------------------------------------------------
 -- POSITION : ce qu'un joueur détient sur un token (table d'association N-N)
 -- quantite et cout = état courant, mis à jour par trigger à chaque ordre.
 -- SL / TP : prix de déclenchement + % de la position vendu à ce moment.
--- ---------------------------------------------------------------------
 CREATE TABLE position (
     id              SERIAL PRIMARY KEY,
     utilisateur_id  INT NOT NULL REFERENCES utilisateur(id),
@@ -101,10 +90,8 @@ CREATE UNIQUE INDEX uq_position_ouverte ON position (utilisateur_id, token_id) W
 
 CREATE INDEX idx_position_token ON position (token_id);
 
--- ---------------------------------------------------------------------
 -- ORDRE : un achat ou une vente sur une position
 -- cout_vendu (ventes) = part du coût de la position cédée, pour calculer le gain
--- ---------------------------------------------------------------------
 CREATE TABLE ordre (
     id          SERIAL PRIMARY KEY,
     position_id INT NOT NULL REFERENCES position(id) ON DELETE CASCADE,
@@ -125,10 +112,8 @@ CREATE TABLE ordre (
 
 CREATE INDEX idx_ordre_position ON ordre (position_id, horodatage);
 
--- ---------------------------------------------------------------------
 -- MOUVEMENT : journal des entrées / sorties d'argent du portefeuille
 -- achat = débit, vente = crédit, bonus = 1 000 $ offerts à l'inscription
--- ---------------------------------------------------------------------
 CREATE TABLE mouvement (
     id              SERIAL PRIMARY KEY,
     portefeuille_id INT NOT NULL REFERENCES portefeuille(id) ON DELETE CASCADE,
@@ -141,7 +126,7 @@ CREATE TABLE mouvement (
         (type = 'achat' AND montant < 0 AND ordre_id IS NOT NULL)
      OR (type = 'vente' AND montant > 0 AND ordre_id IS NOT NULL)
      OR (type = 'bonus' AND montant > 0 AND ordre_id IS NULL)
-    )
+            )
 );
 
 CREATE INDEX idx_mouvement_portefeuille ON mouvement (portefeuille_id);
