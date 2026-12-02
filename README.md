@@ -3,82 +3,127 @@
 Jeu de trading sur des tokens fictifs dont le prix évolue au hasard : on entre sur un token avec une mise, on choisit quand sortir, on gagne ou on perd selon la variation du prix.
 
 Projet de fin de module « Bases de Données Avancées » (2026-2027). C'est la **base de données** qui est le cœur
-du projet ; l'application sert de vitrine. L'appli a d'abord été codée avec des DAO **en mémoire** ;
-les implémentations PostgreSQL des DAO viennent ensuite, étape par étape.
+du projet ; l'application sert de vitrine. Toute la logique métier est dans PostgreSQL (procédures, triggers,
+RLS) ; l'appli n'y accède que par sa couche DAO.
 
-> **Usage d'une IA** : l'application (interface, routes, DAO) a été développée avec l'aide d'une IA
-> (Claude Code), en « vibe coding ». Le schéma, les requêtes et les objets SQL sont relus, compris
-> et défendus par le groupe.
+> **Usage d'une IA** : le projet (application, DAO, scripts SQL) a été développé avec l'aide d'une IA
+> (Claude Code). Le schéma, les requêtes et les objets SQL ont été relus et expliqués au groupe, script par script.
 
-## Lancer en local
+## 1. Créer la base (PostgreSQL 16 ou plus)
 
-```bash
+`random_normal()`, utilisé par les scripts, n'existe qu'à partir de PostgreSQL 16.
+Les commandes ci-dessous supposent que `psql` est dans le PATH et qu'un serveur tourne sur le port 5432.
+
+S'il n'y a pas encore de serveur (installation « binaires seuls ») :
+
+```powershell
+initdb -D C:\pgdata -U postgres -A trust -E UTF8
+pg_ctl -D C:\pgdata -l C:\pgdata\pg.log start
+```
+
+Puis, depuis le dossier du projet, créer la base et lancer les scripts **dans l'ordre**
+(en superutilisateur `postgres` : le script 06 crée les rôles) :
+
+```powershell
+createdb -U postgres pumpordump
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/01_schema.sql
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/02_data.sql
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/03_views.sql
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/04_functions_procedures.sql
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/05_triggers.sql
+psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/06_security.sql
+psql -U postgres -d pumpordump -f sql/07_tests.sql
+```
+
+Les scripts se rejouent de zéro (01 supprime et recrée tout). On relance toujours **toute la série depuis 01** :
+`02_data.sql` lancé seul après `05` déclencherait les triggers sur ses propres insertions.
+`07_tests.sql` affiche « OK » pour chaque test et annule tout à la fin (ROLLBACK) : il ne modifie pas les données.
+
+## 2. Lancer l'appli
+
+```powershell
 npm install
 npm run dev
 ```
 
-Puis ouvrir http://localhost:3000 et choisir un pseudo.
-Pour l'instant les données sont en mémoire : elles repartent de zéro à chaque redémarrage du serveur.
+Puis ouvrir http://localhost:3000. L'appli se connecte avec le compte **`pod_app`** (mot de passe `pod_app`),
+jamais en superutilisateur ni en propriétaire. Pour une autre adresse, créer un fichier `.env.local` :
+
+```
+DATABASE_URL=postgres://pod_app:pod_app@localhost:5432/pumpordump
+```
+
+Sans base de données, `POD_DAO=memoire` (dans `.env.local`) relance l'ancienne version en mémoire
+(données perdues au redémarrage).
 
 ## Jouer à plusieurs (tunnel Cloudflare)
 
-```bash
+```powershell
 npm run build
 npm start
-```
-
-Puis, dans un autre terminal :
-
-```bash
 cloudflared tunnel --url http://localhost:3000
 ```
 
 Partage l'adresse `https://….trycloudflare.com` affichée : chaque visiteur choisit un pseudo et reçoit 1 000 $.
-L'adresse change à chaque lancement du tunnel, et tout est effacé quand le serveur redémarre (données en mémoire).
 
-## Comptes
+## Comptes de test
 
-- **Visiteurs** : un simple pseudo (pas de mot de passe pour l'instant ; il arrivera avec la base de données).
-  La session est gardée 30 jours dans un cookie ; un pseudo déjà pris ne peut pas être réutilisé.
-- **Hôte** : depuis `http://localhost:3000` (sans passer par le tunnel), l'écran de connexion propose en plus
-  « Mode hôte » pour reprendre n'importe quel compte, dont **admin** et **analyste**.
-  Ces deux comptes sont refusés pour toute requête qui passe par le tunnel.
-- **Bots** : paperhands, whale_42 et degen_sam tradent tout seuls pour animer le marché.
+| Compte | Rôle PostgreSQL | Comment s'y connecter |
+|---|---|---|
+| un nouveau pseudo | `pod_joueur` | écran de connexion : choisir un pseudo (créé par `inscrire_joueur`) |
+| `joueur_01` … `joueur_20` | `pod_joueur` | « Mode hôte » (depuis localhost) |
+| `paperhands`, `whale_42`, `degen_sam` | `pod_joueur` | bots : ils tradent seuls ; reprenables en « Mode hôte » |
+| `admin` | `pod_admin` | « Mode hôte » (depuis localhost uniquement) |
+| `analyste` | `pod_analyste` | « Mode hôte » (depuis localhost uniquement) |
+
+Il n'y a pas de mot de passe pour les joueurs : un pseudo suffit, la session est gardée 30 jours dans un cookie.
+Les comptes admin et analyste sont refusés pour toute requête qui passe par le tunnel.
 
 ## Organisation
 
 ```
 sql/
-  01_schema.sql              tables, contraintes, index
-  (02 à 07 à venir : données, vues, fonctions/procédures, triggers, sécurité, tests)
-pumpordump.looping           MCD (Looping)
+  01_schema.sql               7 tables en 3FN, contraintes CHECK / UNIQUE / FK, index
+  02_data.sql                 données de test générées (25 comptes, 10 800 cotations, 230 positions)
+  03_views.sql                v_token, v_stats_token, v_position (security_invoker), v_activite,
+                              vue matérialisée mv_classement
+  04_functions_procedures.sql utilisateur_courant, prix_actuel, acheter / vendre (CALL), generer_cotations,
+                              inscrire_joueur, rafraichir_classement, requête complexe bougies()
+  05_triggers.sql             ordre -> position + solde + journal (AFTER), cohérence des stops (BEFORE),
+                              déclenchement des SL / TP à chaque cotation (AFTER)
+  06_security.sql             rôles, GRANT / REVOKE, SECURITY DEFINER, RLS activée et forcée
+  07_tests.sql                scénarios qui doivent passer / échouer + EXPLAIN ANALYZE de l'index
+pumpordump.looping            MCD (Looping)
 lib/
-  models/                    une classe par entité : Utilisateur, Portefeuille, Token, Cotation,
-                             Position, Ordre, Mouvement (+ lignes des indicateurs)
+  models/                     une classe par entité
   dao/
-    Dao.js                   classe de base : chaque DAO reçoit le contexte de l'utilisateur
-    UtilisateurDao.js ...    une interface (classe abstraite) par entité
-    memoire/                 implémentation en mémoire (provisoire)
-    index.js                 avecDaos(ctx, fn) : choisit l'implémentation, ouvrira la transaction
-  api.js                     identification de l'utilisateur + accès aux DAO pour les routes
-  sessions.js                jetons de session (cookie)
-  moteur.js                  prix chaque seconde, exécution des SL / TP, bots
+    UtilisateurDao.js ...     une interface (classe abstraite) par entité
+    pg/                       implémentation PostgreSQL (requêtes paramétrées uniquement)
+      connexion.js            pool pod_app, transaction par requête, traduction des erreurs
+    memoire/                  ancienne implémentation en mémoire (POD_DAO=memoire)
+    index.js                  avecDaos(ctx, fn) : choisit l'implémentation
+  api.js                      identification de l'utilisateur + accès aux DAO pour les routes
+  sessions.js                 jetons de session (cookie)
+  moteur.js                   chaque seconde : CALL generer_cotations(), classement toutes les 10 s, bots
 app/
-  api/*                      routes HTTP : n'appellent QUE les DAO, jamais de données en direct
-  */page.js                  écrans : connexion, trading, historique, classement, admin
+  api/*                       routes HTTP : n'appellent QUE les DAO
+  */page.js                   écrans : connexion, trading, historique, classement, admin
 ```
 
-**Règle d'or : aucun accès aux données en dehors de `lib/dao/`.** Chaque requête HTTP crée ses DAO avec le
-contexte de l'utilisateur connecté (`{ role, utilisateurId }`). Avec PostgreSQL, `avecDaos` ouvrira une
-transaction, fera `SET LOCAL ROLE pod_<role>` et `set_config('app.user_id', …)`, et c'est la RLS qui
-filtrera les lignes.
+**Règle d'or : aucun SQL en dehors de `lib/dao/pg/`.** Chaque requête HTTP ouvre une transaction au nom de
+l'utilisateur connecté : `set_config('role', 'pod_<role>')` (= `SET LOCAL ROLE`) puis
+`set_config('app.user_id', id)`. La fonction SQL `utilisateur_courant()` relit cet id, et c'est la RLS qui filtre
+les lignes. Les erreurs des procédures et des triggers (`RAISE EXCEPTION`) sont affichées telles quelles au joueur.
 
-| Rôle applicatif | Qui | Peut |
+| Rôle PostgreSQL | Qui | Peut |
 |---|---|---|
-| `joueur` | les joueurs (humains et bots) | trader, voir ses positions / ordres / mouvements, le classement |
-| `admin` | l'hôte | gérer les tokens, voir toutes les positions ouvertes |
-| `analyste` | l'hôte | lecture seule : cours et classement |
-| `moteur` | le serveur | générer les cotations, exécuter les SL / TP |
+| `pod_owner` | propriétaire des objets | ne peut pas se connecter (NOLOGIN) |
+| `pod_app` | l'appli | se connecter, puis devenir l'un des rôles ci-dessous ; aucun droit lui-même |
+| `pod_joueur` | joueurs et bots | `CALL acheter / vendre`, modifier ses stops, lire SES positions / ordres / mouvements |
+| `pod_admin` | l'hôte | créer / suspendre des tokens, lire toutes les positions |
+| `pod_analyste` | l'hôte | lecture seule : cours, graphique, classement, stats |
+| `pod_moteur` | le serveur | `CALL generer_cotations()`, `CALL rafraichir_classement()` |
+| `pod_anonyme` | écran de connexion | lister les comptes, `inscrire_joueur()` |
 
 ## Règles métier
 
@@ -91,19 +136,19 @@ filtrera les lignes.
 - **RG6** : stop loss sous le prix actuel, take profit au-dessus.
 - **RG7** : à chaque nouvelle cotation, les positions qui touchent leur SL / TP sont vendues du pourcentage choisi (100 % par défaut) ; s'il reste des tokens, ce SL / TP est retiré.
 - **RG8** : rug — un token peut s'effondrer d'environ −90 % en quelques secondes ; à la fin, les positions encore ouvertes sont liquidées (origine `rug`) et le token passe `mort`.
-- **RG9** : il y a toujours au moins 5 tokens vivants ; le moteur en fait naître de nouveaux (jusqu'à 8).
+- **RG9** : il y a toujours au moins 5 tokens vivants ; d'autres naissent parfois spontanément (jusqu'à 8).
 
-## Simulation du marché (`lib/dao/memoire/marche.js`)
+## Simulation du marché (procédure `generer_cotations`)
 
 Chaque seconde, pour chaque token actif :
 
-- **Phase** : le token passe au hasard d'une phase à l'autre. Tirage : calme 30 %, normal 38 %, frénésie 32 %. Volatilité ×0,3 / ×1 / ×3, volume ×0,25 / ×1 / ×10. Durées : calme 1 min 30 à 5 min, normal 1 à 4 min, frénésie 1 à 4 min.
-- **Prix** : `prix = prix × e^(σ·Z)` avec Z tiré d'une loi normale (Box-Muller) et σ = volatilité du token × phase ;
-  de temps en temps un saut (pump ou dump) de 15 à 50 % en log, plus fréquent en frénésie. Aucun garde-fou : un token peut monter
-  ou chuter sans limite (plancher technique à 0,00000001, la plus petite valeur que la colonne `prix` peut stocker).
-- **Volume** : le « reste du marché » échange un montant aléatoire qui dépend de la phase et grimpe quand le prix bouge fort ;
-  les ordres des joueurs s'y ajoutent.
-- **Rug** : probabilité ≈ 1,1 × 10⁻⁴ par seconde (doublée en frénésie), soit environ 1 token sur 3 qui meurt dans l'heure.
-  Le prix chute vers 10 % de sa valeur en 5 secondes, puis les positions sont liquidées et le token est mort.
-- **Naissance** : nom généré (« Turbo Frog », « Spicy Waffle »…), volatilité de 0,8 % à 4 % par seconde, prix de départ de 0,001 à ~3 000,
-  lancement en frénésie pendant 2 à 4 minutes.
+- **Prix** : `prix × e^(volatilité × Z)`, avec Z tiré au hasard autour de 0 (`random_normal()`).
+- **Volume** : montant aléatoire échangé par le « reste du marché » ; les ordres des joueurs s'y ajoutent dans les bougies.
+- **Rug** : probabilité ≈ 1,1 × 10⁻⁴ par seconde (environ 1 token sur 3 meurt dans l'heure), seulement après 2 minutes
+  de vie. Le prix chute de 87 à 93 % d'un coup, les positions encore ouvertes sont liquidées, le token est mort.
+  `CALL generer_cotations(1)` force un rug (tests, démonstration).
+- **Naissance** : nom tiré au hasard (« Turbo Frog »), symbole construit à partir du nom et de l'id (`TUFR7`),
+  volatilité de 0,8 % à 4 % par seconde, prix de départ de 0,001 à ~3 000 $.
+
+La version en mémoire (`lib/dao/memoire/marche.js`) a en plus des phases calme / normal / frénésie et un rug qui
+dure 5 secondes : une procédure SQL ne garde pas d'état d'une seconde à l'autre, la version SQL est donc plus simple.

@@ -48,12 +48,14 @@ CREATE TABLE cotation (
     token_id INT NOT NULL REFERENCES token(id) ON DELETE CASCADE,
     prix NUMERIC(18,8) NOT NULL CHECK (prix > 0),
     volume NUMERIC(16,2) NOT NULL DEFAULT 0 CHECK (volume >= 0),
-    horodatage TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (token_id, horodatage)
+    horodatage TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Pour trouver vite le dernier prix d'un token
-CREATE INDEX idx_cotation_token_date ON cotation (token_id, horodatage DESC);
+-- Un seul index qui sert deux fois :
+--   UNIQUE : un seul prix par token et par seconde ;
+--   (token_id, horodatage DESC) : trouver tout de suite le dernier prix d'un token
+--   (fonction prix_actuel, appelée à chaque ordre). Justifié par EXPLAIN ANALYZE dans 07_tests.sql.
+CREATE UNIQUE INDEX idx_cotation_token_date ON cotation (token_id, horodatage DESC);
 
 -- POSITION : ce qu'un joueur détient sur un token (table d'association N-N)
 -- quantite et cout = état courant, mis à jour par trigger à chaque ordre.

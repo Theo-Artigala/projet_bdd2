@@ -141,7 +141,8 @@ $$;
 --   1. RG8 : chaque token actif de plus de 2 minutes a une petite chance de se faire « rug » :
 --      son prix chute d'environ 90 %, les positions encore ouvertes sont liquidées, il meurt ;
 --   2. sinon, son prix fait un petit pas au hasard (même formule que 02_data) ;
---   3. RG9 : s'il reste moins de 5 tokens vivants, un nouveau token naît.
+--   3. RG9 : s'il reste moins de 5 tokens vivants, de nouveaux tokens naissent (et parfois
+--      un de plus, jusqu'à 8).
 -- p_proba_rug : chance de rug par seconde. 0,011 % par défaut (environ 1 token sur 3
 -- se fait rug dans l'heure) ; CALL generer_cotations(1) force un rug (tests, démo).
 -- Chaque INSERT dans cotation déclenche le trigger des stop loss / take profit (RG7).
@@ -178,6 +179,10 @@ BEGIN
     WHILE (SELECT count(*) FROM token WHERE statut <> 'mort') < 5 LOOP
         CALL creer_token();
     END LOOP;
+    -- ... et jusqu'à 8, une naissance spontanée de temps en temps (en moyenne toutes les 10 min)
+    IF (SELECT count(*) FROM token WHERE statut <> 'mort') < 8 AND random() < 1.0 / 600 THEN
+        CALL creer_token();
+    END IF;
 END;
 $$;
 
@@ -244,4 +249,41 @@ LANGUAGE sql STABLE AS $$
         LIMIT p_limite
     ) dernieres
     ORDER BY debut;   -- ...remises dans l'ordre chronologique pour le graphique
+$$;
+
+-- INSCRIRE_JOUEUR : création d'un compte joueur depuis l'écran de connexion
+-- Crée l'utilisateur, son portefeuille et le bonus de bienvenue de 1 000 $ (tout ou rien).
+-- C'est une fonction (et pas une procédure) car elle RENVOIE l'id du nouveau joueur.
+CREATE OR REPLACE FUNCTION inscrire_joueur(p_pseudo TEXT) RETURNS INT
+LANGUAGE plpgsql AS $$
+DECLARE
+    v_id           INT;
+    v_portefeuille INT;
+BEGIN
+    p_pseudo := trim(p_pseudo);
+    IF p_pseudo IS NULL OR p_pseudo !~ '^[A-Za-z0-9_]{3,20}$' THEN
+        RAISE EXCEPTION 'Pseudo : 3 à 20 caractères (lettres, chiffres, _)';
+    ELSIF lower(p_pseudo) IN ('admin', 'analyste', 'administrateur', 'moderateur', 'system') THEN
+        RAISE EXCEPTION 'Ce pseudo est déjà pris';
+    ELSIF (SELECT count(*) FROM utilisateur) >= 500 THEN
+        RAISE EXCEPTION 'La partie est pleine';
+    END IF;
+
+    INSERT INTO utilisateur (pseudo) VALUES (p_pseudo) RETURNING id INTO v_id;
+    INSERT INTO portefeuille (utilisateur_id, solde) VALUES (v_id, 1000) RETURNING id INTO v_portefeuille;
+    INSERT INTO mouvement (portefeuille_id, montant, type) VALUES (v_portefeuille, 1000, 'bonus');
+    RETURN v_id;
+EXCEPTION
+    -- l'index unique sur lower(pseudo) a refusé : on traduit l'erreur pour le joueur
+    WHEN unique_violation THEN
+        RAISE EXCEPTION 'Ce pseudo est déjà pris';
+END;
+$$;
+
+-- RAFRAICHIR_CLASSEMENT : recalcule la vue matérialisée (appelée toutes les 10 s par le moteur)
+-- Seul le propriétaire d'une vue matérialisée peut la rafraîchir : cette procédure sera
+-- SECURITY DEFINER (06), le moteur aura juste le droit de l'appeler.
+CREATE OR REPLACE PROCEDURE rafraichir_classement()
+LANGUAGE sql AS $$
+    REFRESH MATERIALIZED VIEW CONCURRENTLY mv_classement;
 $$;
