@@ -2,44 +2,13 @@
 
 Jeu de trading sur des tokens fictifs dont le prix évolue au hasard : on entre sur un token avec une mise, on choisit quand sortir, on gagne ou on perd selon la variation du prix.
 
-Projet de fin de module « Bases de Données Avancées » (2026-2027). C'est la **base de données** qui est le cœur
-du projet ; l'application sert de vitrine. Toute la logique métier est dans PostgreSQL (procédures, triggers,
-RLS) ; l'appli n'y accède que par sa couche DAO.
 
-> **Usage d'une IA** : le projet (application, DAO, scripts SQL) a été développé avec l'aide d'une IA
-> (Claude Code). Le schéma, les requêtes et les objets SQL ont été relus et expliqués au groupe, script par script.
+**Vidéo de présentation** : https://www.youtube.com/watch?v=KQpytZdsC7c
 
-## 1. Créer la base (PostgreSQL 16 ou plus)
 
-`random_normal()`, utilisé par les scripts, n'existe qu'à partir de PostgreSQL 16.
-Les commandes ci-dessous supposent que `psql` est dans le PATH et qu'un serveur tourne sur le port 5432.
 
-S'il n'y a pas encore de serveur (installation « binaires seuls ») :
 
-```powershell
-initdb -D C:\pgdata -U postgres -A trust -E UTF8
-pg_ctl -D C:\pgdata -l C:\pgdata\pg.log start
-```
-
-Puis, depuis le dossier du projet, créer la base et lancer les scripts **dans l'ordre**
-(en superutilisateur `postgres` : le script 06 crée les rôles) :
-
-```powershell
-createdb -U postgres pumpordump
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/01_schema.sql
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/02_data.sql
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/03_views.sql
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/04_functions_procedures.sql
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/05_triggers.sql
-psql -U postgres -d pumpordump -v ON_ERROR_STOP=1 -f sql/06_security.sql
-psql -U postgres -d pumpordump -f sql/07_tests.sql
-```
-
-Les scripts se rejouent de zéro (01 supprime et recrée tout). On relance toujours **toute la série depuis 01** :
-`02_data.sql` lancé seul après `05` déclencherait les triggers sur ses propres insertions.
-`07_tests.sql` affiche « OK » pour chaque test et annule tout à la fin (ROLLBACK) : il ne modifie pas les données.
-
-## 2. Lancer l'appli
+## 1. Lancer l'appli
 
 ```powershell
 npm install
@@ -125,18 +94,6 @@ les lignes. Les erreurs des procédures et des triggers (`RAISE EXCEPTION`) sont
 | `pod_moteur` | le serveur | `CALL generer_cotations()`, `CALL rafraichir_classement()` |
 | `pod_anonyme` | écran de connexion | lister les comptes, `inscrire_joueur()` |
 
-## Règles métier
-
-- **RG1** : un achat doit être couvert par le solde ; le portefeuille est débité.
-- **RG2** : le prix de chaque ordre (achat / vente) est imposé par le serveur (dernière cotation).
-- **RG3** : chaque ordre met à jour la position (quantité, coût) ; à quantité nulle elle est fermée.
-  Le PnL réalisé n'est pas stocké : c'est la somme de `montant − cout_vendu` des ventes.
-- **RG4** : pas d'ordre sur un token suspendu ou mort.
-- **RG5** : une seule position ouverte par joueur et par token (racheter la renforce).
-- **RG6** : stop loss sous le prix actuel, take profit au-dessus.
-- **RG7** : à chaque nouvelle cotation, les positions qui touchent leur SL / TP sont vendues du pourcentage choisi (100 % par défaut) ; s'il reste des tokens, ce SL / TP est retiré.
-- **RG8** : rug — un token peut s'effondrer d'environ −90 % en quelques secondes ; à la fin, les positions encore ouvertes sont liquidées (origine `rug`) et le token passe `mort`.
-- **RG9** : il y a toujours au moins 5 tokens vivants ; d'autres naissent parfois spontanément (jusqu'à 8).
 
 ## Simulation du marché (procédure `generer_cotations`)
 

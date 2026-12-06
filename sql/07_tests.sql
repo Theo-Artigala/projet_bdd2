@@ -1,10 +1,5 @@
 -- PumpOrDump : tests
--- À lancer en superutilisateur après 01 → 06 :  psql -U postgres -d pumpordump -f sql/07_tests.sql
--- Tout se passe dans UNE transaction annulée à la fin (ROLLBACK) : les tests ne laissent
--- aucune trace dans les données. Chaque test affiche « OK » ; au premier échec, tout s'arrête.
---
--- Pour tester un refus, on attrape l'erreur dans un bloc BEGIN ... EXCEPTION :
--- si l'opération passe alors qu'elle aurait dû être refusée, on lève « ÉCHEC ».
+
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -13,18 +8,18 @@ DO $$ BEGIN
     BEGIN
         INSERT INTO utilisateur (pseudo, role, bot) VALUES ('robot', 'admin', true);
     EXCEPTION WHEN check_violation THEN
-        RAISE NOTICE 'OK  un bot admin est refusé (CHECK bot => joueur)'; RETURN;
+        RAISE NOTICE 'OK  un bot admin est refusé '; RETURN;
     END;
-    RAISE EXCEPTION 'ÉCHEC : bot admin accepté';
+    RAISE EXCEPTION 'ÉCHEC bot admin accepté';
 END $$;
 
 DO $$ BEGIN
     BEGIN
         INSERT INTO utilisateur (pseudo) VALUES ('JOUEUR_01');
     EXCEPTION WHEN unique_violation THEN
-        RAISE NOTICE 'OK  « JOUEUR_01 » refusé car « joueur_01 » existe (index unique sur lower(pseudo))'; RETURN;
+        RAISE NOTICE 'OK  « JOUEUR_01 » refusé car « joueur_01 » existe '; RETURN;
     END;
-    RAISE EXCEPTION 'ÉCHEC : pseudo en double accepté';
+    RAISE EXCEPTION 'ÉCHEC pseudo en double accepté';
 END $$;
 
 DO $$ BEGIN
@@ -33,10 +28,10 @@ DO $$ BEGIN
     EXCEPTION WHEN unique_violation THEN
         RAISE NOTICE 'OK  deux positions ouvertes sur le même token refusées (RG5, index partiel)'; RETURN;
     END;
-    RAISE EXCEPTION 'ÉCHEC : RG5 non respectée';
+    RAISE EXCEPTION 'ÉCHEC regle non respectée';
 END $$;
 
-\echo '== 2. Procédures (04) : le joueur joueur_01 (id 6) achète et vend'
+\echo '== 2. Procédures (04) : le joueur joueur_01 achète et vend'
 SET ROLE pod_joueur;
 SELECT set_config('app.user_id', '6', true);
 
@@ -52,14 +47,14 @@ BEGIN
     IF (SELECT solde FROM portefeuille) = v_solde_avant - 150
        AND (SELECT cout FROM position WHERE id = v_pos) = 150
        AND (SELECT count(*) FROM ordre WHERE position_id = v_pos) = 2 THEN
-        RAISE NOTICE 'OK  2 achats : solde -150 $, une seule position de coût 150 $ (RG1, RG3, RG5)';
+        RAISE NOTICE 'OK  2 achats solde -150 $, une seule position de coût 150 $ ';
     ELSE
-        RAISE EXCEPTION 'ÉCHEC : achat incohérent';
+        RAISE EXCEPTION 'ÉCHEC achat incohérent';
     END IF;
 
     CALL vendre(v_pos, 50);
     IF (SELECT cout FROM position WHERE id = v_pos) = 75 THEN
-        RAISE NOTICE 'OK  vente de 50 %% : il reste la moitié du coût (RG3)';
+        RAISE NOTICE 'OK  vente de 50 %% il reste la moitié du coût ';
     ELSE
         RAISE EXCEPTION 'ÉCHEC : vente partielle incohérente';
     END IF;
@@ -89,7 +84,7 @@ BEGIN
 END $$;
 RESET ROLE;
 
--- RG4 : l'admin suspend le token 2, le joueur ne peut plus l'acheter
+-- l'admin suspend le token 2, le joueur ne peut plus l'acheter
 SET ROLE pod_admin;
 UPDATE token SET statut = 'suspendu' WHERE id = 2;
 SET ROLE pod_joueur;
@@ -111,7 +106,7 @@ DO $$
 DECLARE
     v_pos INT := (SELECT id FROM position WHERE token_id = 1 AND statut = 'ouverte');
 BEGIN
-    -- RG6 (trigger BEFORE UPDATE) : stop loss au-dessus du prix
+    --  stop loss au-dessus du prix
     BEGIN
         UPDATE position SET stop_loss = prix_actuel(1) * 2, stop_loss_pct = 100 WHERE id = v_pos;
         RAISE EXCEPTION 'ÉCHEC : stop loss incohérent accepté';
@@ -120,13 +115,13 @@ BEGIN
         RAISE NOTICE 'OK  stop loss au-dessus du prix → refusé : % (RG6)', SQLERRM;
     END;
 
-    -- stop loss correct : vendre 50 % si le prix baisse de 10 %
+    -- sl good vendre 50 % si le prix baisse de 10 %
     UPDATE position SET stop_loss = prix_actuel(1) * 0.9, stop_loss_pct = 50 WHERE id = v_pos;
     RAISE NOTICE 'OK  stop loss à -10 %% posé (50 %% vendus au déclenchement)';
 END $$;
 RESET ROLE;
 
--- Le marché baisse de 20 % : la nouvelle cotation déclenche le stop loss (RG7)
+-- Le marché baisse de 20 % la nouvelle cotation déclenche le stop loss 
 INSERT INTO cotation (token_id, prix, horodatage)
 VALUES (1, prix_actuel(1) * 0.8, now() + interval '1 second');
 
@@ -143,7 +138,7 @@ BEGIN
     END IF;
 END $$;
 
--- Take profit à 100 % : la position doit se fermer
+-- Tp la position doit se close
 SET ROLE pod_joueur;
 SELECT set_config('app.user_id', '6', true);
 UPDATE position SET take_profit = prix_actuel(1) * 1.1, take_profit_pct = 100
@@ -211,7 +206,7 @@ RESET ROLE;
 
 \echo '== 5. Marché (04) : rug forcé et naissances (RG8, RG9) par le moteur'
 SET ROLE pod_moteur;
-CALL generer_cotations(1);          -- probabilité de rug = 1 : tous les tokens actifs meurent
+CALL generer_cotations(1);          -- probabilité de rug = 1 tous les tokens actifs meurent
 CALL rafraichir_classement();
 RESET ROLE;
 
@@ -231,24 +226,24 @@ DO $$ BEGIN
                    WHERE pf.solde <> (SELECT sum(m.montant) FROM mouvement m WHERE m.portefeuille_id = pf.id)) THEN
         RAISE NOTICE 'OK  chaque solde est égal à la somme de ses mouvements';
     ELSE
-        RAISE EXCEPTION 'ÉCHEC : un solde ne correspond pas à ses mouvements';
+        RAISE EXCEPTION 'ÉCHEC un solde ne correspond pas à ses mouvements';
     END IF;
 END $$;
 
-\echo '== 7. Requête complexe : 3 dernières bougies de 60 s du token 3'
+\echo '== 7. Requête complexe 3 dernières bougies de 60 s du token 3'
 SELECT debut, round(ouverture, 4) AS ouverture, round(haut, 4) AS haut,
        round(bas, 4) AS bas, round(cloture, 4) AS cloture, volume
 FROM bougies(3, 60, 3);
 
 \echo '== 8. Index : EXPLAIN ANALYZE de la recherche du dernier prix (fonction prix_actuel)'
-\echo '-- AVEC l''index idx_cotation_token_date : lecture directe de la bonne ligne'
+\echo '-- AVEC l''index idx_cotation_token_date lecture directe de la bonne ligne'
 EXPLAIN ANALYZE
 SELECT prix FROM cotation WHERE token_id = 3 ORDER BY horodatage DESC LIMIT 1;
 
-\echo '-- SANS l''index (supprimé dans la transaction, rétabli par le ROLLBACK) : toute la table est lue puis triée'
+\echo '-- SANS l''index (supprimé dans la transaction, rétabli par le ROLLBACK) toute la table est lue puis triée'
 DROP INDEX idx_cotation_token_date;
 EXPLAIN ANALYZE
 SELECT prix FROM cotation WHERE token_id = 3 ORDER BY horodatage DESC LIMIT 1;
 
 ROLLBACK;
-\echo '== Tous les tests sont passés (et annulés par le ROLLBACK)'
+\echo '== Tous les tests sont passés '

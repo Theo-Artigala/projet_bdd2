@@ -1,13 +1,13 @@
 -- PumpOrDump : vues et vue matérialisée
--- On supprime puis on recrée : le script est rejouable.
+-- le script est rejouable.
 DROP MATERIALIZED VIEW IF EXISTS mv_classement;
 DROP VIEW IF EXISTS v_activite, v_position, v_token, v_stats_token;
 
--- V_TOKEN : les tokens avec leur cours (ce qu'affiche la page de trading)
---   prix      : dernière cotation
---   ath       : plus haut prix jamais atteint (« all time high »)
---   variation : évolution sur les 5 dernières minutes (0.12 = +12 %)
--- LATERAL : la sous-requête est exécutée pour CHAQUE token (elle peut utiliser t.id).
+-- V_TOKEN : les tokens avec leur cours 
+--   prix dernière cotation
+--   ath haut prix jamais atteint (« all time high »)
+--   variation évolution sur les 5 dernières minutes 
+
 CREATE VIEW v_token AS
 SELECT t.*,
        dernier.prix,
@@ -25,11 +25,10 @@ LEFT JOIN LATERAL (
     ORDER BY horodatage LIMIT 1
 ) il_y_a_5_min ON true;
 
--- V_STATS_TOKEN : indicateurs par token (page classement / admin)
---   volatilite_observee : écart moyen entre deux prix successifs (sur les 300 derniers prix).
---   LAG() va chercher le prix de la ligne précédente : c'est une fonction de fenêtre.
--- Sans security_invoker : comme v_activite, elle ne montre que des totaux, pas les positions
--- de chacun, donc tout le monde peut la lire.
+-- V_STATS_TOKEN indicateurs par token (page classement / admin)
+--   volatilite_observee écart moyen entre deux prix successifs (sur les 300 derniers prix).
+--   LAG() va chercher le prix de la ligne précédente, c une fct de requete 
+
 CREATE VIEW v_stats_token AS
 WITH rendements AS (
     SELECT token_id,
@@ -49,9 +48,7 @@ SELECT t.id AS token_id,
 FROM token t;
 
 -- V_POSITION : une position + ses totaux calculés à partir des ordres
--- Rien de tout ça n'est stocké dans la table position (3FN) : on le recalcule ici.
--- security_invoker = true : la vue s'exécute avec les droits de CELUI QUI L'INTERROGE,
--- donc la RLS de position s'applique : un joueur ne verra que ses propres positions.
+
 CREATE VIEW v_position WITH (security_invoker = true) AS
 SELECT p.*,
        u.pseudo,
@@ -78,9 +75,7 @@ LEFT JOIN (
 ) o ON o.position_id = p.id;
 
 -- V_ACTIVITE : fil public des derniers trades de tout le monde
--- Volontairement SANS security_invoker : la vue s'exécute avec les droits de son
--- propriétaire, donc elle montre les ordres de TOUS les joueurs malgré la RLS.
--- C'est voulu : on n'expose que des colonnes non sensibles (ni solde, ni position).
+
 CREATE VIEW v_activite AS
 SELECT o.id,
        u.id AS utilisateur_id,
@@ -99,12 +94,7 @@ JOIN utilisateur u ON u.id = p.utilisateur_id
 JOIN token t ON t.id = p.token_id;
 
 -- MV_CLASSEMENT : le classement des joueurs, calculé à l'avance
--- C'est un calcul lourd (tous les joueurs, toutes les positions, tous les ordres)
--- alors que la page classement est affichée très souvent : on stocke le résultat.
--- Stratégie de rafraîchissement : le moteur du jeu lance toutes les 10 secondes
---   REFRESH MATERIALIZED VIEW CONCURRENTLY mv_classement;
--- CONCURRENTLY : la vue reste lisible pendant le recalcul (il faut un index UNIQUE).
--- Conséquence assumée : le classement peut avoir jusqu'à 10 secondes de retard.
+
 CREATE MATERIALIZED VIEW mv_classement AS
 SELECT u.id AS utilisateur_id,
        u.pseudo,
@@ -122,5 +112,5 @@ LEFT JOIN v_position vp ON vp.utilisateur_id = u.id
 WHERE u.role = 'joueur'
 GROUP BY u.id, u.pseudo, u.bot, pf.solde;
 
--- Index unique obligatoire pour REFRESH ... CONCURRENTLY
+-- Index unique obligatoire pour REFRESH  CONCURRENTLY
 CREATE UNIQUE INDEX uq_mv_classement ON mv_classement (utilisateur_id);

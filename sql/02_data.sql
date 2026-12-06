@@ -1,6 +1,4 @@
--- PumpOrDump : données de départ
--- Tout est dans une transaction : now() a la même valeur partout,
--- et si une ligne plante, rien n'est inséré.
+
 BEGIN;
 
 -- On vide tout et on remet les compteurs d'id à 1 : le script est rejouable
@@ -39,7 +37,7 @@ INSERT INTO token (nom, symbole, volatilite, prix_initial, date_creation) VALUES
 
 -- 4. Cotations : 30 minutes d'historique, un prix par seconde et par token
 -- Marche aléatoire : prix = prix_initial × e^(somme des petits pas au hasard)
---   random_normal()  : nombre au hasard autour de 0 (PostgreSQL 16+)
+--   random_normal(): nombre au hasard autour de 0 
 --   SUM(...) OVER    : somme cumulée des pas, seconde après seconde
 INSERT INTO cotation (token_id, prix, volume, horodatage)
 SELECT t.id,
@@ -83,7 +81,7 @@ JOIN cotation ca ON ca.token_id = t.token_id
 JOIN cotation cv ON cv.token_id = t.token_id
                 AND cv.horodatage = now() - interval '30 minutes' + (t.sec_achat + t.duree) * interval '1 second';
 
--- Positions : toutes fermées (quantite et cout restent à 0)
+
 INSERT INTO position (id, utilisateur_id, token_id, statut, date_ouverture, date_fermeture)
 SELECT position_id, utilisateur_id, token_id, 'fermee', date_achat, date_vente
 FROM trade;
@@ -112,11 +110,3 @@ SET solde = (SELECT sum(m.montant) FROM mouvement m WHERE m.portefeuille_id = p.
 
 COMMIT;
 
--- Petit récapitulatif
-SELECT 'utilisateur' AS table_, count(*) FROM utilisateur
-UNION ALL SELECT 'portefeuille', count(*) FROM portefeuille
-UNION ALL SELECT 'token',        count(*) FROM token
-UNION ALL SELECT 'cotation',     count(*) FROM cotation
-UNION ALL SELECT 'position',     count(*) FROM position
-UNION ALL SELECT 'ordre',        count(*) FROM ordre
-UNION ALL SELECT 'mouvement',    count(*) FROM mouvement;

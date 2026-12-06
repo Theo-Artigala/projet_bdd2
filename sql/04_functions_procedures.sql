@@ -1,18 +1,12 @@
 -- PumpOrDump : fonctions et procédures
--- CREATE OR REPLACE : le script est rejouable.
--- Les erreurs « métier » sont levées avec RAISE EXCEPTION : PostgreSQL annule alors
--- TOUTE la transaction en cours, et l'appli affiche le message au joueur.
 
--- UTILISATEUR_COURANT : qui est connecté ?
--- L'appli, au début de chaque transaction, fait : SELECT set_config('app.user_id', '12', true);
--- Cette fonction relit cette valeur. Elle servira aussi aux règles RLS (06).
+
 CREATE OR REPLACE FUNCTION utilisateur_courant() RETURNS INT
 LANGUAGE sql STABLE AS $$
     SELECT NULLIF(current_setting('app.user_id', true), '')::int;
 $$;
 
--- PRIX_ACTUEL : dernier prix connu d'un token (RG2 : c'est le serveur qui fixe le prix)
--- Utilise l'index idx_cotation_token_date : PostgreSQL lit directement la ligne la plus récente.
+-- PRIX_ACTUEL dernier prix connu d'un token 
 CREATE OR REPLACE FUNCTION prix_actuel(p_token_id INT) RETURNS NUMERIC
 LANGUAGE sql STABLE AS $$
     SELECT prix
@@ -22,11 +16,8 @@ LANGUAGE sql STABLE AS $$
     LIMIT 1;
 $$;
 
--- EXECUTER_VENTE : vend un pourcentage d'une position au prix actuel
--- Procédure « interne », SANS vérification : elle est appelée par vendre() (après ses
--- contrôles), par le trigger des stop loss / take profit (RG7) et par les rugs (RG8).
--- Elle ne fait qu'insérer l'ordre : c'est le trigger sur ordre (05) qui met à jour
--- la position, le portefeuille et le journal des mouvements.
+-- EXECUTER_VENTE vend un pourcentage d'une position au prix actuel
+
 CREATE OR REPLACE PROCEDURE executer_vente(p_position_id INT, p_pourcentage INT, p_origine TEXT)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -53,7 +44,6 @@ END;
 $$;
 
 -- ACHETER : le joueur connecté achète pour p_montant $ du token p_token_id
--- Appel depuis l'appli : CALL acheter(3, 50);
 CREATE OR REPLACE PROCEDURE acheter(p_token_id INT, p_montant NUMERIC)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -67,7 +57,6 @@ BEGIN
         RAISE EXCEPTION 'Montant minimum : 1 $';
     END IF;
 
-    -- RG4 : on ne trade que les tokens actifs
     SELECT statut INTO v_statut FROM token WHERE id = p_token_id;
     IF v_statut IS NULL THEN
         RAISE EXCEPTION 'Token introuvable';
@@ -77,9 +66,7 @@ BEGIN
         RAISE EXCEPTION 'Ce token est mort (rug)';
     END IF;
 
-    -- RG1 : le solde doit couvrir le montant
     -- FOR UPDATE verrouille le portefeuille jusqu'à la fin de la transaction :
-    -- deux achats simultanés ne peuvent pas dépenser deux fois le même argent.
     SELECT solde INTO v_solde FROM portefeuille WHERE utilisateur_id = v_user FOR UPDATE;
     IF v_solde IS NULL THEN
         RAISE EXCEPTION 'Seuls les joueurs peuvent trader';
@@ -87,10 +74,8 @@ BEGIN
         RAISE EXCEPTION 'Solde insuffisant (% $ disponibles)', v_solde;
     END IF;
 
-    -- RG2 : prix imposé par le serveur
     v_prix := prix_actuel(p_token_id);
 
-    -- RG5 : on renforce la position ouverte s'il y en a une, sinon on en ouvre une
     SELECT id INTO v_position
     FROM position
     WHERE utilisateur_id = v_user AND token_id = p_token_id AND statut = 'ouverte';
@@ -101,21 +86,19 @@ BEGIN
         RETURNING id INTO v_position;
     END IF;
 
-    -- L'ordre déclenche le trigger qui met à jour position, solde et mouvements (05)
     INSERT INTO ordre (position_id, sens, quantite, prix, montant)
     VALUES (v_position, 'achat', p_montant / v_prix, v_prix, p_montant);
 END;
 $$;
 
--- VENDRE : le joueur connecté vend p_pourcentage % de sa position
--- Appel depuis l'appli : CALL vendre(42, 50);
+-- VENDRE le joueur connecté vend p_pourcentage % de sa position
 CREATE OR REPLACE PROCEDURE vendre(p_position_id INT, p_pourcentage INT)
 LANGUAGE plpgsql AS $$
 DECLARE
     v_pos    position%ROWTYPE;
     v_statut TEXT;
 BEGIN
-    -- FOR UPDATE : personne d'autre (ex. un stop loss) ne peut toucher la position en même temps
+    -- FOR UPDATE personne d'autre (ex. un stop loss) ne peut toucher la position en même temps
     SELECT * INTO v_pos FROM position WHERE id = p_position_id FOR UPDATE;
 
     -- la position d'un autre joueur est traitée comme introuvable
@@ -127,7 +110,6 @@ BEGIN
         RAISE EXCEPTION 'Pourcentage entre 1 et 100';
     END IF;
 
-    -- RG4
     SELECT statut INTO v_statut FROM token WHERE id = v_pos.token_id;
     IF v_statut <> 'actif' THEN
         RAISE EXCEPTION 'Ce token n''est pas actif (%)', v_statut;
@@ -137,15 +119,8 @@ BEGIN
 END;
 $$;
 
--- GENERER_COTATIONS : une seconde de marché (appelée chaque seconde par le moteur)
---   1. RG8 : chaque token actif de plus de 2 minutes a une petite chance de se faire « rug » :
---      son prix chute d'environ 90 %, les positions encore ouvertes sont liquidées, il meurt ;
---   2. sinon, son prix fait un petit pas au hasard (même formule que 02_data) ;
---   3. RG9 : s'il reste moins de 5 tokens vivants, de nouveaux tokens naissent (et parfois
---      un de plus, jusqu'à 8).
--- p_proba_rug : chance de rug par seconde. 0,011 % par défaut (environ 1 token sur 3
--- se fait rug dans l'heure) ; CALL generer_cotations(1) force un rug (tests, démo).
--- Chaque INSERT dans cotation déclenche le trigger des stop loss / take profit (RG7).
+-- GENERER_COTATIONS une seconde de marché 
+
 CREATE OR REPLACE PROCEDURE generer_cotations(p_proba_rug NUMERIC DEFAULT 0.00011)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -157,7 +132,6 @@ BEGIN
         v_prix := prix_actuel(v_token.id);
 
         IF v_token.date_creation < now() - interval '2 minutes' AND random() < p_proba_rug THEN
-            -- RG8 : chute de -87 % à -93 %
             INSERT INTO cotation (token_id, prix, volume)
             VALUES (v_token.id, greatest(v_prix * (0.07 + random() * 0.06), 0.00000001), round((500 + random() * 500)::numeric, 2));
 
@@ -175,22 +149,20 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- RG9 : toujours au moins 5 tokens vivants
     WHILE (SELECT count(*) FROM token WHERE statut <> 'mort') < 5 LOOP
         CALL creer_token();
     END LOOP;
-    -- ... et jusqu'à 8, une naissance spontanée de temps en temps (en moyenne toutes les 10 min)
     IF (SELECT count(*) FROM token WHERE statut <> 'mort') < 8 AND random() < 1.0 / 600 THEN
         CALL creer_token();
     END IF;
 END;
 $$;
 
--- CREER_TOKEN : naissance d'un token au nom, symbole, volatilité et prix aléatoires
+-- CREER_TOKEN naissance d'un token au nom, symbole, volatilité et prix aléatoires
 CREATE OR REPLACE PROCEDURE creer_token()
 LANGUAGE plpgsql AS $$
 DECLARE
-    -- un mot de chaque liste, tiré au hasard
+    -- un mot de chaque liste au hasard
     v_mot1 TEXT := (ARRAY['Moon', 'Turbo', 'Pepe', 'Shiba', 'Rocket', 'Giga'])[1 + floor(random() * 6)::int];
     v_mot2 TEXT := (ARRAY['Doge', 'Frog', 'Cat', 'Inu', 'Coin', 'Laser'])[1 + floor(random() * 6)::int];
     v_id   INT  := nextval('token_id_seq');   -- on réserve l'id pour l'utiliser dans le symbole
@@ -209,11 +181,7 @@ BEGIN
 END;
 $$;
 
--- BOUGIES : la requête complexe du projet
--- Regroupe les cotations d'un token en « bougies » de p_intervalle secondes, pour le graphique :
---   ouverture (premier prix), haut (max), bas (min), clôture (dernier prix), volume.
--- Le volume additionne celui du marché simulé ET les ordres des joueurs.
--- Techniques : CTE (WITH), date_bin + GROUP BY, agrégats ordonnés, jointure externe, sous-requête.
+-- BOUGIES 
 CREATE OR REPLACE FUNCTION bougies(p_token_id INT, p_intervalle INT, p_limite INT DEFAULT 300)
 RETURNS TABLE (debut TIMESTAMPTZ, ouverture NUMERIC, haut NUMERIC, bas NUMERIC, cloture NUMERIC, volume NUMERIC)
 LANGUAGE sql STABLE AS $$
@@ -251,9 +219,8 @@ LANGUAGE sql STABLE AS $$
     ORDER BY debut;   -- ...remises dans l'ordre chronologique pour le graphique
 $$;
 
--- INSCRIRE_JOUEUR : création d'un compte joueur depuis l'écran de connexion
--- Crée l'utilisateur, son portefeuille et le bonus de bienvenue de 1 000 $ (tout ou rien).
--- C'est une fonction (et pas une procédure) car elle RENVOIE l'id du nouveau joueur.
+-- INSCRIRE_JOUEUR création d'un compte joueur depuis l'écran de connexion
+
 CREATE OR REPLACE FUNCTION inscrire_joueur(p_pseudo TEXT) RETURNS INT
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -280,9 +247,8 @@ EXCEPTION
 END;
 $$;
 
--- RAFRAICHIR_CLASSEMENT : recalcule la vue matérialisée (appelée toutes les 10 s par le moteur)
--- Seul le propriétaire d'une vue matérialisée peut la rafraîchir : cette procédure sera
--- SECURITY DEFINER (06), le moteur aura juste le droit de l'appeler.
+-- RAFRAICHIR_CLASSEMENT recalcul de la vue matérialisée 
+
 CREATE OR REPLACE PROCEDURE rafraichir_classement()
 LANGUAGE sql AS $$
     REFRESH MATERIALIZED VIEW CONCURRENTLY mv_classement;
